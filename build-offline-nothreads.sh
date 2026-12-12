@@ -267,7 +267,7 @@ if flag2_names:
         jobs.append({"name": name, "input": str(inp), "output": str(out), "size": e["raw_len"]})
     manifest_path.write_text(json.dumps(jobs), encoding="utf-8")
     helper_path.write_text(node_helper, encoding="utf-8")
-    run = subprocess.run([node, str(helper_path), str(decoder_path), str(dict_path), str(manifest_path)], text=True, capture_output=True)
+    run = subprocess.run([node, str(helper_path), str(decoder_path), str(dict_path), str(manifest_path)], text=True, capture_output=True, encoding="utf-8", errors="replace")
     if run.returncode:
         raise SystemExit(run.stderr.strip() or "Node.js failed to decode dictionary-compressed WASM.")
     for job in jobs:
@@ -365,7 +365,7 @@ if mode in ("extract", "autopatch", "force"):
             wat_file.parent.mkdir(parents=True, exist_ok=True)
             probe = subprocess.run(
                 [wasm2wat, "--enable-all", str(source), "-o", str(wat_file)],
-                text=True, capture_output=True
+                text=True, capture_output=True, encoding="utf-8", errors="replace"
             )
             if probe.returncode:
                 failed_count += 1
@@ -430,7 +430,7 @@ if mode in ("extract", "autopatch", "force"):
             wat_file.write_text(wat, encoding="utf-8")
             compile_result = subprocess.run(
                 [wat2wasm, "--enable-all", str(wat_file), "-o", str(rebuilt)],
-                text=True, capture_output=True
+                text=True, capture_output=True, encoding="utf-8", errors="replace"
             )
             if compile_result.returncode:
                 failed_count += 1
@@ -440,7 +440,7 @@ if mode in ("extract", "autopatch", "force"):
             verify_wat = wat_file.with_name(wat_file.name + ".verify")
             verify = subprocess.run(
                 [wasm2wat, "--enable-all", str(rebuilt), "-o", str(verify_wat)],
-                text=True, capture_output=True
+                text=True, capture_output=True, encoding="utf-8", errors="replace"
             )
             if verify.returncode:
                 failed_count += 1
@@ -493,7 +493,7 @@ if mode in ("extract", "autopatch", "force"):
         wat_file.parent.mkdir(parents=True, exist_ok=True)
         probe = subprocess.run(
             [wasm2wat, "--enable-all", str(source), "-o", str(wat_file)],
-            text=True, capture_output=True
+            text=True, capture_output=True, encoding="utf-8", errors="replace"
         )
         if probe.returncode:
             failed_count += 1
@@ -513,7 +513,7 @@ if mode in ("extract", "autopatch", "force"):
             continue
         compile_result = subprocess.run(
             [wat2wasm, "--enable-all", str(wat_file), "-o", str(rebuilt)],
-            text=True, capture_output=True
+            text=True, capture_output=True, encoding="utf-8", errors="replace"
         )
         if compile_result.returncode:
             failed_count += 1
@@ -522,7 +522,7 @@ if mode in ("extract", "autopatch", "force"):
         # Validate that the generated module can be parsed again before replacing.
         verify = subprocess.run(
             [wasm2wat, "--enable-all", str(rebuilt), "-o", str(wat_file) + ".verify"],
-            text=True, capture_output=True
+            text=True, capture_output=True, encoding="utf-8", errors="replace"
         )
         if verify.returncode:
             failed_count += 1
