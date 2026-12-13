@@ -196,6 +196,41 @@ if flag2_names:
     if len(dictionary_bytes) != de["raw_len"]:
         raise SystemExit("cold/dictionary decoded size does not match the index.")
 
+    def _find_wabt(name):
+        import os
+        # Prefer native .exe (MSYS2/standalone) over npm .cmd shims; .cmd + shell/list is flaky on Windows Python.
+        for pth in [r"C:\msys64\ucrt64\bin" + "\\" + name + ".exe", r"C:\msys64\mingw64\bin" + "\\" + name + ".exe"]:
+            if os.path.isfile(pth):
+                return pth
+        for cand in [shutil.which(name + ".exe"), shutil.which(name)]:
+            if cand and os.path.isfile(cand) and not str(cand).lower().endswith((".cmd", ".bat")):
+                return cand
+        for cand in [shutil.which(name + ".exe"), shutil.which(name)]:
+            if cand and os.path.isfile(cand):
+                return cand
+        return shutil.which(name)
+    def _run_cmd(cmd, **kw):
+        import os, time
+        last = None
+        for attempt in range(3):
+            try:
+                if os.name == "nt" and cmd and str(cmd[0]).lower().endswith((".cmd", ".bat")):
+                    r = subprocess.run(cmd, shell=True, **kw)
+                else:
+                    r = subprocess.run(cmd, **kw)
+            except Exception as e:
+                last = e
+                time.sleep(0.5)
+                continue
+            # 3221225794 (0xC0000006) = transient in-page/DLL init error on Windows
+            if r.returncode in (3221225794, -1073741810) and attempt < 2:
+                time.sleep(0.5)
+                continue
+            return r
+        if last:
+            raise last
+        return r
+
     node_helper = r'''const fs = require('fs');
 (async () => {
   const [decoderPath, dictPath, manifestPath] = process.argv.slice(2);
@@ -267,7 +302,7 @@ if flag2_names:
         jobs.append({"name": name, "input": str(inp), "output": str(out), "size": e["raw_len"]})
     manifest_path.write_text(json.dumps(jobs), encoding="utf-8")
     helper_path.write_text(node_helper, encoding="utf-8")
-    run = subprocess.run([node, str(helper_path), str(decoder_path), str(dict_path), str(manifest_path)], text=True, capture_output=True, encoding="utf-8", errors="replace")
+    run = _run_cmd([node, str(helper_path), str(decoder_path), str(dict_path), str(manifest_path)], text=True, capture_output=True, encoding="utf-8", errors="replace")
     if run.returncode:
         raise SystemExit(run.stderr.strip() or "Node.js failed to decode dictionary-compressed WASM.")
     for job in jobs:
@@ -349,9 +384,10 @@ if mode in ("extract", "autopatch", "force"):
         raise SystemExit(0)
 
     # WABT provides wasm2wat and wat2wasm.
+
     if mode == "force":
-        wasm2wat = shutil.which("wasm2wat")
-        wat2wasm = shutil.which("wat2wasm")
+        wasm2wat = _find_wabt("wasm2wat")
+        wat2wasm = _find_wabt("wat2wasm")
         if not wasm2wat or not wat2wasm:
             raise SystemExit("WABT tools not found. Install them with: sudo apt install wabt")
         report = []
@@ -363,13 +399,11 @@ if mode in ("extract", "autopatch", "force"):
             rebuilt = source.with_name(source.name + ".force-rebuilt")
             backup = source.with_name(source.name + ".threaded-backup")
             wat_file.parent.mkdir(parents=True, exist_ok=True)
-            probe = subprocess.run(
-                [wasm2wat, "--enable-all", str(source), "-o", str(wat_file)],
-                text=True, capture_output=True, encoding="utf-8", errors="replace"
-            )
+            probe = _run_cmd([wasm2wat, "--enable-all", str(source), "-o", str(wat_file)], text=True, capture_output=True, encoding="utf-8", errors="replace")
             if probe.returncode:
                 failed_count += 1
-                report.append(f"FAILED\t{name}\twasm2wat: {(probe.stderr or probe.stdout).strip()}")
+                detail = (probe.stderr or probe.stdout).strip()
+                report.append(f"FAILED\t{name}\trc={probe.returncode} cmd={wasm2wat} {detail[:120]}")
                 continue
 
             wat = wat_file.read_text(encoding="utf-8", errors="replace")
@@ -382,8 +416,8 @@ if mode in ("extract", "autopatch", "force"):
 
             # Atomic loads/stores have the same stack signature as ordinary
             # loads/stores. They lose atomicity, so this is an unsafe best effort.
-            wat, n_load = re.subn(r"\b(i32|i64)\.atomic\.load\b", r"\1.load", wat)
-            wat, n_store = re.subn(r"\b(i32|i64)\.atomic\.store\b", r"\1.store", wat)
+            wat, n_load = re.subn(r"\b(i32|i64)\.atomic\.(load(?:8_u|8_s|16_u|16_s|32_u|32_s)?)(?=\s|$)", r"\1.\2", wat)
+            wat, n_store = re.subn(r"\b(i32|i64)\.atomic\.(store(?:8|16|32)?)(?=\s|$)", r"\1.\2", wat)
             if n_load or n_store:
                 edits.append(f"downgraded {n_load} atomic load(s), {n_store} atomic store(s)")
 
@@ -428,20 +462,14 @@ if mode in ("extract", "autopatch", "force"):
             # features enabled, then disassemble again and reject any result
             # that still declares shared memory or contains atomic operations.
             wat_file.write_text(wat, encoding="utf-8")
-            compile_result = subprocess.run(
-                [wat2wasm, "--enable-all", str(wat_file), "-o", str(rebuilt)],
-                text=True, capture_output=True, encoding="utf-8", errors="replace"
-            )
+            compile_result = _run_cmd([wat2wasm, "--enable-all", str(wat_file), "-o", str(rebuilt)], text=True, capture_output=True, encoding="utf-8", errors="replace")
             if compile_result.returncode:
                 failed_count += 1
                 report.append(f"FAILED\t{name}\twat2wasm: {(compile_result.stderr or compile_result.stdout).strip()}")
                 rebuilt.unlink(missing_ok=True)
                 continue
             verify_wat = wat_file.with_name(wat_file.name + ".verify")
-            verify = subprocess.run(
-                [wasm2wat, "--enable-all", str(rebuilt), "-o", str(verify_wat)],
-                text=True, capture_output=True, encoding="utf-8", errors="replace"
-            )
+            verify = _run_cmd([wasm2wat, "--enable-all", str(rebuilt), "-o", str(verify_wat)], text=True, capture_output=True, encoding="utf-8", errors="replace")
             if verify.returncode:
                 failed_count += 1
                 report.append(f"FAILED\t{name}\tvalidation after forced rewrite")
@@ -471,15 +499,19 @@ if mode in ("extract", "autopatch", "force"):
         if mode == "force":
             print("\n[auto-pack] Starting package rebuild with the converted files...")
             script_path = str(Path(script_name).resolve())
-            subprocess.run(
-                ["bash", script_path, "pack", index_name, pak_name, out_name],
-                check=True,
-            )
+            rpk = subprocess.run(["bash", script_path, "pack", index_name, pak_name, out_name])
+            if rpk.returncode != 0:
+                # fallback: try with git bash explicitly on Windows
+                gitbash = r"C:\Program Files\Gitinash.exe"
+                if os.name == "nt" and os.path.exists(gitbash):
+                    subprocess.run([gitbash, script_path, "pack", index_name, pak_name, out_name], check=True)
+                else:
+                    raise SystemExit(rpk.returncode)
             raise SystemExit(0)
 
     # Conservative autopatch: round-trip only modules with no detectable thread primitives.
-    wasm2wat = shutil.which("wasm2wat")
-    wat2wasm = shutil.which("wat2wasm")
+    wasm2wat = _find_wabt("wasm2wat")
+    wat2wasm = _find_wabt("wat2wasm")
     if not wasm2wat or not wat2wasm:
         raise SystemExit("WABT tools not found. Install them with: sudo apt install wabt")
 
@@ -491,13 +523,11 @@ if mode in ("extract", "autopatch", "force"):
         wat_file = wat_root / (name + ".wat")
         rebuilt = source.with_name(source.name + ".rebuilt")
         wat_file.parent.mkdir(parents=True, exist_ok=True)
-        probe = subprocess.run(
-            [wasm2wat, "--enable-all", str(source), "-o", str(wat_file)],
-            text=True, capture_output=True, encoding="utf-8", errors="replace"
-        )
+        probe = _run_cmd([wasm2wat, "--enable-all", str(source), "-o", str(wat_file)], text=True, capture_output=True, encoding="utf-8", errors="replace")
         if probe.returncode:
             failed_count += 1
-            report.append(f"FAILED	{name}	wasm2wat: {(probe.stderr or probe.stdout).strip()}")
+            detail = (probe.stderr or probe.stdout).strip()
+            report.append(f"FAILED	{name}	rc={probe.returncode} cmd={wasm2wat} {detail[:120]}")
             continue
         wat = wat_file.read_text(encoding="utf-8", errors="replace")
         reasons = []
@@ -511,19 +541,13 @@ if mode in ("extract", "autopatch", "force"):
             skipped_count += 1
             report.append(f"SKIPPED	{name}	" + ", ".join(reasons))
             continue
-        compile_result = subprocess.run(
-            [wat2wasm, "--enable-all", str(wat_file), "-o", str(rebuilt)],
-            text=True, capture_output=True, encoding="utf-8", errors="replace"
-        )
+        compile_result = _run_cmd([wat2wasm, "--enable-all", str(wat_file), "-o", str(rebuilt)], text=True, capture_output=True, encoding="utf-8", errors="replace")
         if compile_result.returncode:
             failed_count += 1
             report.append(f"FAILED	{name}	wat2wasm: {(compile_result.stderr or compile_result.stdout).strip()}")
             continue
         # Validate that the generated module can be parsed again before replacing.
-        verify = subprocess.run(
-            [wasm2wat, "--enable-all", str(rebuilt), "-o", str(wat_file) + ".verify"],
-            text=True, capture_output=True, encoding="utf-8", errors="replace"
-        )
+        verify = _run_cmd([wasm2wat, "--enable-all", str(rebuilt), "-o", str(wat_file) + ".verify"], text=True, capture_output=True, encoding="utf-8", errors="replace")
         if verify.returncode:
             failed_count += 1
             report.append(f"FAILED	{name}	validation after rebuild")

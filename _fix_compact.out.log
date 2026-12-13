@@ -1,0 +1,13 @@
+asm fail cold/00018.wasm b''
+progress 101 ok 100 bad 1 skip 0
+progress 201 ok 200 bad 1 skip 0
+progress 301 ok 300 bad 1 skip 0
+progress 401 ok 400 bad 1 skip 0
+progress 501 ok 500 bad 1 skip 0
+progress 601 ok 600 bad 1 skip 0
+progress 701 ok 700 bad 1 skip 0
+progress 801 ok 800 bad 1 skip 0
+progress 901 ok 900 bad 1 skip 0
+progress 1001 ok 1000 bad 1 skip 0
+asm fail cronus_boot.wasm b''
+DONE ok 1064 bad 2 skip 0 total 1066

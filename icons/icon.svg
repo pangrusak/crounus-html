@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="EaglerRock">
+  <rect width="512" height="512" rx="104" fill="#1e1e1f"/>
+  <path d="M88 360 L188 152 L256 256 L324 120 L424 360 Z" fill="#3c8527" stroke="#6cc349" stroke-width="18" stroke-linejoin="round"/>
+  <path d="M88 360 H424" stroke="#6cc349" stroke-width="18" stroke-linecap="round"/>
+  <rect x="112" y="392" width="288" height="28" rx="14" fill="#6cc349"/>
+</svg>
