@@ -196,6 +196,40 @@ if flag2_names:
     if len(dictionary_bytes) != de["raw_len"]:
         raise SystemExit("cold/dictionary decoded size does not match the index.")
 
+def _find_wabt(name):
+    import os, shutil
+    for pth in [r"C:\msys64\ucrt64\bin" + "\\" + name + ".exe", r"C:\msys64\mingw64\bin" + "\\" + name + ".exe"]:
+        if os.path.isfile(pth):
+            return pth
+    for cand in [shutil.which(name + ".exe"), shutil.which(name)]:
+        if cand and os.path.isfile(cand) and not str(cand).lower().endswith((".cmd", ".bat")):
+            return cand
+    for cand in [shutil.which(name + ".exe"), shutil.which(name)]:
+        if cand and os.path.isfile(cand):
+            return cand
+    return shutil.which(name)
+
+def _run_cmd(cmd, **kw):
+    import os, time, subprocess
+    last = None
+    for attempt in range(3):
+        try:
+            if os.name == "nt" and cmd and str(cmd[0]).lower().endswith((".cmd", ".bat")):
+                r = subprocess.run(cmd, shell=True, **kw)
+            else:
+                r = subprocess.run(cmd, **kw)
+        except Exception as e:
+            last = e
+            time.sleep(0.5)
+            continue
+        if r.returncode in (3221225794, -1073741810) and attempt < 2:
+            time.sleep(0.5)
+            continue
+        return r
+    if last:
+        raise last
+    return r
+
     def _find_wabt(name):
         import os
         # Prefer native .exe (MSYS2/standalone) over npm .cmd shims; .cmd + shell/list is flaky on Windows Python.
